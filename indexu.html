@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UrbanFlow 3D — Municipal Water Supply &amp; House Leak Monitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="alert-toast-container" class="alert-toast-container" aria-live="assertive"></div>
+  <div class="app-shell">
+    <!-- Top Header & Scenario / Replay Toolbar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+            <path d="M8.5 14.5a3.5 3.5 0 0 0 3.5 3.5" stroke-linecap="round" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">UrbanFlow 3D <span class="badge-tag">MUNICIPAL · CHALLENGE 03</span></div>
+          <div class="brand-sub">Government House-to-House Supply, Valve Isolation &amp; Repair Dispatch</div>
+        </div>
+      </div>
+
+      <div class="scenario-bar" role="group" aria-label="Simulation Scenarios">
+        <span class="toolbar-label">Scenario:</span>
+        <button class="pill-btn active" data-scenario="normal">Normal Supply</button>
+        <button class="pill-btn" data-scenario="gradual" title="House #103 gradual leak closes V-103 automatically, keeps other houses supplied">Gradual Leak (&lt;2m)</button>
+        <button class="pill-btn" data-scenario="burst" title="Main pipe burst in < 1 min with instant pump auto-shutoff">Pipe Burst (&lt;1m)</button>
+        <button class="pill-btn" data-scenario="combined">Multi-Ward Fault</button>
+      </div>
+
+      <div class="replay-bar">
+        <button id="btn-play" class="icon-btn primary" title="Play / Pause simulation">
+          <span id="play-icon">⏸</span> <span id="play-label">Pause</span>
+        </button>
+        <button id="btn-restart" class="icon-btn" title="Restart scenario from t=0">↺ Reset</button>
+        <div class="timeline-wrap">
+          <div class="timeline-meta">
+            <span>Replay: <strong id="time-display" class="mono">00:00</strong> / <span id="time-max" class="mono">02:00</span></span>
+            <label class="sma-control">
+              SMA(N):
+              <input id="sma-window" type="range" min="3" max="12" value="5" />
+              <span id="sma-value" class="mono">5</span>
+            </label>
+          </div>
+          <input id="timeline-scrubber" type="range" min="0" max="120" value="0" />
+        </div>
+        <select id="speed-select" class="select-compact" title="Playback speed">
+          <option value="1">1x</option>
+          <option value="2">2x</option>
+          <option value="4">4x</option>
+        </select>
+      </div>
+    </header>
+
+    <!-- KPI Summary Strip & View Switcher -->
+    <section class="subbar">
+      <div class="view-tabs" role="tablist">
+        <button class="tab-btn active" data-view="twin" role="tab">3D City Twin &amp; Queue</button>
+        <button class="tab-btn" data-view="zones" role="tab">Ward &amp; House Overview</button>
+        <button class="tab-btn" data-view="charts" role="tab">6-House Replay Charts</button>
+      </div>
+
+      <div class="kpi-strip">
+        <div class="kpi-chip motor-chip">
+          <span class="kpi-label">Gov Supply Pump</span>
+          <span id="kpi-motor" class="status-pill normal">ON · 12.0V · 2800 RPM</span>
+          <label class="auto-shutoff-toggle" title="Automatically turn off supply pump on sudden main burst">
+            <input type="checkbox" id="chk-autoshutoff" checked />
+            <span>Burst Auto-Off</span>
+          </label>
+          <button id="btn-motor-action" class="mini-btn" title="Toggle or restart supply pump">Stop</button>
+        </div>
+        <div class="kpi-chip">
+          <span class="kpi-label">Active Alerts</span>
+          <span id="kpi-alerts" class="kpi-value mono">0 / 6</span>
+        </div>
+        <div class="kpi-chip">
+          <span class="kpi-label">Highest Risk</span>
+          <span id="kpi-top-seg" class="kpi-value mono">—</span>
+        </div>
+        <div class="kpi-chip">
+          <span class="kpi-label">Est. Water Loss</span>
+          <span id="kpi-loss" class="kpi-value mono">0.0 L/min</span>
+        </div>
+        <div class="kpi-chip">
+          <span class="kpi-label">Network Status</span>
+          <span id="kpi-status" class="status-pill normal">NOMINAL</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 1: 3D Urban Digital Twin + Ranked Queue + Selected House Segment Charts -->
+    <main id="view-twin" class="main-grid active-view">
+      <section class="left-column">
+        <div class="card viewport-card">
+          <div class="card-header">
+            <div class="header-left">
+              <h2>3D Urban Municipal Water Supply Network</h2>
+              <span id="render-mode-badge" class="mode-badge">WebGL 3D City</span>
+            </div>
+            <div class="camera-presets">
+              <button class="cam-btn active" data-cam="overview">City Overview</button>
+              <button class="cam-btn" data-cam="pumphouse">Gov Pump</button>
+              <button class="cam-btn" data-cam="tower">Water Tower</button>
+              <button class="cam-btn" data-cam="zoneA">Ward A</button>
+              <button class="cam-btn" data-cam="zoneB">Ward B</button>
+              <button class="cam-btn" data-cam="zoneC">Ward C</button>
+            </div>
+          </div>
+
+          <div id="viewport-3d" class="viewport-3d">
+            <div id="labels-overlay" class="labels-overlay"></div>
+            <div class="viewport-hud-bottom">
+              <div class="legend-items">
+                <span><i class="dot normal"></i> Normal (&lt;30)</span>
+                <span><i class="dot watch"></i> Suspicious (30–64)</span>
+                <span><i class="dot critical"></i> Critical (65+)</span>
+                <span><i class="dot bypass"></i> House Shut · Bypass On</span>
+              </div>
+              <div class="hud-hint">Drag to orbit · Scroll to zoom · Click any house pipeline to inspect</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card detail-card">
+          <div class="card-header">
+            <div class="header-left">
+              <h2 id="selected-seg-title">SEG-03 · House #103 · Maple Ln Supply</h2>
+              <span id="selected-seg-zone" class="zone-pill">Ward B · Maple Lane</span>
+              <span id="selected-seg-badge" class="status-pill normal">Score: 0%</span>
+            </div>
+            <div class="fault-actions">
+              <span class="toolbar-label">Valve &amp; Repair:</span>
+              <button class="mini-btn" id="btn-toggle-valve" title="Open or close house pipeline valve">Valve V-103: OPEN</button>
+              <button class="mini-btn" id="btn-toggle-bypass" title="Turn alternate bypass pipeline on or off">Bypass BYP-103: OFF</button>
+              <button class="mini-btn cyan-btn" id="btn-isolate-bypass" title="Close damaged house line, supply other houses via bypass, notify Gov">Close &amp; Bypass</button>
+              <button class="mini-btn start-btn" id="btn-finish-repair" title="Mark repair done, reopen house valve, turn off bypass">✓ Finish Repair</button>
+              <span class="toolbar-label" style="margin-left:6px;">Inject:</span>
+              <button class="mini-btn" id="btn-inject-normal" title="Restore house line to normal">Normal</button>
+              <button class="mini-btn warn" id="btn-inject-gradual" title="Inject gradual leak on selected house line">Gradual Leak</button>
+              <button class="mini-btn danger" id="btn-inject-burst" title="Inject sudden burst on selected house line">Sudden Burst</button>
+            </div>
+          </div>
+
+          <div class="detail-body">
+            <div class="telemetry-summary">
+              <div class="metric-box">
+                <span class="metric-label">MPX5010DP ΔP (SMA)</span>
+                <strong id="m-pressure" class="metric-val mono">1.85 kPa</strong>
+                <span id="m-pressure-delta" class="metric-sub mono">Δ +0.00 kPa (0–10 kPa)</span>
+              </div>
+              <div class="metric-box">
+                <span class="metric-label">YF-S201 Mismatch (SMA)</span>
+                <strong id="m-flow" class="metric-val mono">0.0 L/min</strong>
+                <span id="m-flow-inout" class="metric-sub mono">In 10.5 / Out 10.5 L/min</span>
+              </div>
+              <div class="metric-box">
+                <span class="metric-label">MPU6050 Vibration (SMA)</span>
+                <strong id="m-vib" class="metric-val mono">0.12 g</strong>
+                <span id="m-vib-delta" class="metric-sub mono">+0.00 g vs base</span>
+              </div>
+              <div class="metric-box score-breakdown-box">
+                <span class="metric-label">Rule-Based Score Breakdown</span>
+                <div class="score-bar-track">
+                  <div id="bar-p" class="bar-seg p" style="width: 0%"></div>
+                  <div id="bar-f" class="bar-seg f" style="width: 0%"></div>
+                  <div id="bar-v" class="bar-seg v" style="width: 0%"></div>
+                </div>
+                <div id="score-parts-text" class="metric-sub mono">P: 0 + F: 0 + V: 0 = 0 / 100</div>
+              </div>
+            </div>
+
+            <div class="charts-grid-3">
+              <div class="chart-panel">
+                <div class="chart-title">MPX5010DP ΔP (kPa) <span class="chart-legend">Raw vs SMA</span></div>
+                <canvas id="chart-pressure" height="120"></canvas>
+              </div>
+              <div class="chart-panel">
+                <div class="chart-title">YF-S201 Flow Mismatch (L/min) <span class="chart-legend">In − Out</span></div>
+                <canvas id="chart-flow" height="120"></canvas>
+              </div>
+              <div class="chart-panel">
+                <div class="chart-title">MPU6050 Vibration (g RMS) <span class="chart-legend">SMA Filtered</span></div>
+                <canvas id="chart-vibration" height="120"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="right-column">
+        <div class="card motor-panel-card">
+          <div class="card-header">
+            <div>
+              <h2>12V DC Supply Pump Controller</h2>
+              <p class="card-subtitle mono" id="esp32-status-text">ESP32 Wi-Fi · -54 dBm · 1 Hz</p>
+            </div>
+            <span id="panel-motor-badge" class="status-pill normal">RUNNING</span>
+          </div>
+          <div class="motor-panel-body">
+            <div class="motor-telemetry-grid">
+              <div class="motor-stat">
+                <span class="metric-label">Voltage</span>
+                <strong id="mc-voltage" class="mono">12.0 V</strong>
+              </div>
+              <div class="motor-stat">
+                <span class="metric-label">Current</span>
+                <strong id="mc-current" class="mono">2.40 A</strong>
+              </div>
+              <div class="motor-stat">
+                <span class="metric-label">Power</span>
+                <strong id="mc-power" class="mono">28.8 W</strong>
+              </div>
+              <div class="motor-stat">
+                <span class="metric-label">Pump Speed</span>
+                <strong id="mc-rpm" class="mono">2800 RPM</strong>
+              </div>
+            </div>
+
+            <div class="pwm-row">
+              <div class="pwm-label-line">
+                <span>PWM Pump Speed Duty</span>
+                <strong id="mc-pwm-val" class="mono">100%</strong>
+              </div>
+              <input id="mc-pwm-slider" type="range" min="30" max="100" step="5" value="100" />
+            </div>
+
+            <div class="motor-btn-row">
+              <button id="mc-btn-start" class="mini-btn start-btn">▶ Start Pump</button>
+              <button id="mc-btn-stop" class="mini-btn danger">■ Stop Pump</button>
+              <button id="mc-btn-reset" class="mini-btn warn">↺ Repair &amp; Reset</button>
+            </div>
+
+            <div class="motor-relay-line mono">
+              <span id="mc-relay-state">ESP32 Relay: CLOSED (ENERGIZED)</span>
+              <span id="mc-trip-note">Burst Cutoff: Armed · Leak: Auto-Close House</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Government Municipal Repair Authority Details & Instant Alerts -->
+        <div class="card farmer-card">
+          <div class="card-header">
+            <div>
+              <h2>Gov Water Board &amp; Repair Alerts</h2>
+              <p class="card-subtitle">Auto-notifies Government Engineer on leak / house shutoff</p>
+            </div>
+            <span id="gov-notify-badge" class="status-pill normal">READY</span>
+          </div>
+          <div class="farmer-body">
+            <div class="farmer-inputs-grid">
+              <label class="field-wrap">
+                <span>Gov Dept / Officer</span>
+                <input id="gov-name" type="text" value="Metro Water Board" placeholder="Department / Officer" />
+              </label>
+              <label class="field-wrap">
+                <span>Gov Helpline Phone</span>
+                <input id="gov-phone" type="tel" value="+91 1800 425 1916" placeholder="Helpline number" />
+              </label>
+              <label class="field-wrap">
+                <span>Municipal Email ID</span>
+                <input id="gov-email" type="email" value="repairs@metrowater.gov.in" placeholder="repairs@gov.in" />
+              </label>
+            </div>
+            <div class="farmer-actions-row">
+              <button id="btn-save-gov" class="mini-btn start-btn">✓ Save Gov Info</button>
+              <button id="btn-test-alert" class="mini-btn">📩 Send Test Ticket</button>
+              <span id="gov-save-hint" class="card-subtitle mono">Auto-report active</span>
+            </div>
+            <div class="twilio-bar">
+              <label class="field-wrap" style="flex:1;min-width:130px;">
+                <span>Twilio From # (Trial / Purchased)</span>
+                <input id="twilio-from-input" type="tel" placeholder="+1XXXXXXXXXX" />
+              </label>
+              <button id="btn-save-twilio" class="mini-btn cyan-btn" style="align-self:flex-end;">Save Twilio #</button>
+              <label class="auto-shutoff-toggle" style="align-self:flex-end;padding-bottom:4px;">
+                <input type="checkbox" id="chk-twilio-sms" checked />
+                <span>Twilio SMS</span>
+              </label>
+            </div>
+            <div id="twilio-status-line" class="card-subtitle mono" style="font-size:10px;">Checking Twilio gateway...</div>
+            <div id="gov-alert-log" class="farmer-alert-log">
+              <div class="alert-log-empty">No repair tickets sent yet. All houses supplied.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card queue-card">
+          <div class="card-header">
+            <div>
+              <h2>Ranked House Inspection Queue</h2>
+              <p class="card-subtitle">Prioritized by ESP32 rule-based leak score</p>
+            </div>
+            <span class="mono queue-count" id="queue-count">6 houses</span>
+          </div>
+
+          <div id="inspection-queue" class="queue-list"></div>
+        </div>
+
+        <div class="card rules-card">
+          <div class="card-header">
+            <h2>ESP32 Sensor Suite &amp; Alert Rules</h2>
+          </div>
+          <div class="rules-body">
+            <div class="rule-row">
+              <span class="rule-dot p"></span>
+              <div><strong>MPX5010DP ΔP (0–35 pts)</strong><br />0–10 kPa differential across house segment</div>
+            </div>
+            <div class="rule-row">
+              <span class="rule-dot f"></span>
+              <div><strong>YF-S201 Flow (0–35 pts)</strong><br />Inlet − Outlet mismatch (1–30 L/min sensors)</div>
+            </div>
+            <div class="rule-row">
+              <span class="rule-dot v"></span>
+              <div><strong>MPU6050 / ADXL345 (0–30 pts)</strong><br />Pipe vibration surge (g RMS)</div>
+            </div>
+            <div class="rule-thresholds">
+              <span>Leak: Auto-Close House + Bypass</span>
+              <span>Burst: Pump Auto-Off</span>
+              <span>Critical: 65+</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- VIEW 2: Ward & House Overview -->
+    <section id="view-zones" class="secondary-view">
+      <div class="zone-grid" id="zone-overview-grid"></div>
+    </section>
+
+    <!-- VIEW 3: All 6 House Segments Synchronized Replay Charts -->
+    <section id="view-charts" class="secondary-view">
+      <div class="all-charts-header card">
+        <div>
+          <h2>Synchronized 6-House Time-Series Replay</h2>
+          <p class="card-subtitle">Inspect raw readings, moving-average (SMA) trendlines, and leak-likelihood score across all house segments.</p>
+        </div>
+        <div class="legend-items">
+          <span><i class="line-swatch pressure"></i> MPX5010DP ΔP (kPa)</span>
+          <span><i class="line-swatch flow"></i> YF-S201 Mismatch (L/min)</span>
+          <span><i class="line-swatch vibration"></i> MPU6050 Vib (g)</span>
+          <span><i class="line-swatch score"></i> Leak Score (%)</span>
+        </div>
+      </div>
+      <div class="all-charts-grid" id="all-segments-charts"></div>
+    </section>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <script src="js/simulation.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/scene3d.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
