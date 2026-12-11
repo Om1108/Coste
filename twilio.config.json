@@ -1,0 +1,9 @@
+{
+    "accountSid":  "AC7f8efb4466053458ad56069c2a903019",
+    "authToken":  "fd80c7097c85a2854ba12cc6aed1af96",
+    "channel":  "whatsapp",
+    "whatsappFrom":  "whatsapp:+14155238886",
+    "fromNumber":  null,
+    "recipientNumber":  "+919845012345",
+    "messagingServiceSid":  null
+}
